@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -215,12 +216,20 @@ func TestManagedDatabaseFinalizerAndReclaimPolicy(t *testing.T) {
 		db.Spec.Storage.ReclaimPolicy = dbv1alpha1.ReclaimPolicyRetain
 		require.NoError(t, k8sClient.Create(ctx, db))
 
+		var sts appsv1.StatefulSet
+		require.Eventually(t, func() bool {
+			return k8sClient.Get(ctx, types.NamespacedName{Name: "retain-db", Namespace: ns}, &sts) == nil
+		}, testTimeout, testInterval)
+		sts.Status.Replicas = 1
+		sts.Status.ReadyReplicas = 1
+		require.NoError(t, k8sClient.Status().Update(ctx, &sts))
+
 		require.Eventually(t, func() bool {
 			var current dbv1alpha1.ManagedDatabase
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: "retain-db", Namespace: ns}, &current); err != nil {
 				return false
 			}
-			return current.Status.Phase == dbv1alpha1.PhaseProvisioning
+			return current.Status.Phase == dbv1alpha1.PhaseReady
 		}, testTimeout, testInterval)
 
 		pvc := &corev1.PersistentVolumeClaim{
@@ -250,8 +259,18 @@ func TestManagedDatabaseFinalizerAndReclaimPolicy(t *testing.T) {
 			},
 		}
 		require.NoError(t, k8sClient.Create(ctx, sm))
-		sm.Status.Phase = dbv1alpha1.MigrationPhaseRunning
-		require.NoError(t, k8sClient.Status().Update(ctx, sm))
+
+		var job batchv1.Job
+		require.Eventually(t, func() bool {
+			var cur dbv1alpha1.SchemaMigration
+			if err := k8sClient.Get(ctx, types.NamespacedName{Name: "mig-001", Namespace: ns}, &cur); err != nil {
+				return false
+			}
+			if cur.Status.Phase != dbv1alpha1.MigrationPhaseRunning {
+				return false
+			}
+			return k8sClient.Get(ctx, types.NamespacedName{Name: "mig-001-job", Namespace: ns}, &job) == nil
+		}, testTimeout, testInterval)
 
 		require.NoError(t, k8sClient.Delete(ctx, db))
 
@@ -263,10 +282,9 @@ func TestManagedDatabaseFinalizerAndReclaimPolicy(t *testing.T) {
 			return deleting.Status.Phase == dbv1alpha1.PhaseDeleting && !deleting.DeletionTimestamp.IsZero()
 		}, testTimeout, testInterval)
 
-		// Finish the migration so deletion can proceed.
-		require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Name: "mig-001", Namespace: ns}, sm))
-		sm.Status.Phase = dbv1alpha1.MigrationPhaseSucceeded
-		require.NoError(t, k8sClient.Status().Update(ctx, sm))
+		// Complete the migration Job so deletion can proceed.
+		job.Status.Succeeded = 1
+		require.NoError(t, k8sClient.Status().Update(ctx, &job))
 
 		require.Eventually(t, func() bool {
 			var gone dbv1alpha1.ManagedDatabase

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -337,5 +338,128 @@ func mutatePDB(pdb *policyv1.PodDisruptionBudget, db *dbv1alpha1.ManagedDatabase
 	} else {
 		pdb.Spec.MinAvailable = nil
 		pdb.Spec.MaxUnavailable = ptr.To(intstr.FromInt32(1))
+	}
+}
+
+func migrationLabels(sm *dbv1alpha1.SchemaMigration) map[string]string {
+	return map[string]string{
+		nameLabelKey:              "schema-migrator",
+		instanceLabelKey:          sm.Name,
+		managedByLabelKey:         managedByValue,
+		"db.platform.io/database": sm.Spec.DatabaseRef,
+	}
+}
+
+func migrationConfigMapName(sm *dbv1alpha1.SchemaMigration) string {
+	return fmt.Sprintf("%s-sql", sm.Name)
+}
+
+func migrationJobName(sm *dbv1alpha1.SchemaMigration) string {
+	return fmt.Sprintf("%s-job", sm.Name)
+}
+
+func buildMigrationConfigMap(sm *dbv1alpha1.SchemaMigration, sqlPayload, checksum string) *corev1.ConfigMap {
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      migrationConfigMapName(sm),
+			Namespace: sm.Namespace,
+			Labels:    migrationLabels(sm),
+		},
+		Immutable: ptr.To(true),
+		Data: map[string]string{
+			"migration.sql": sqlPayload,
+			"checksum":      checksum,
+		},
+	}
+}
+
+func buildMigrationJob(sm *dbv1alpha1.SchemaMigration, secretName, checksum, migratorImage string) *batchv1.Job {
+	if migratorImage == "" {
+		migratorImage = "db-operator:dev"
+	}
+	lockTimeout := sm.Spec.LockTimeout
+	if lockTimeout == "" {
+		lockTimeout = "5s"
+	}
+	stmtTimeout := sm.Spec.StatementTimeout
+	if stmtTimeout == "" {
+		stmtTimeout = "60s"
+	}
+	labels := migrationLabels(sm)
+	nonRootUID := int64(65532)
+
+	return &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      migrationJobName(sm),
+			Namespace: sm.Namespace,
+			Labels:    labels,
+		},
+		Spec: batchv1.JobSpec{
+			BackoffLimit:            ptr.To(sm.Spec.BackoffLimit),
+			TTLSecondsAfterFinished: ptr.To(int32(3600)),
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: labels,
+				},
+				Spec: corev1.PodSpec{
+					RestartPolicy: corev1.RestartPolicyNever,
+					SecurityContext: &corev1.PodSecurityContext{
+						RunAsNonRoot: ptr.To(true),
+						RunAsUser:    ptr.To(nonRootUID),
+						RunAsGroup:   ptr.To(nonRootUID),
+						SeccompProfile: &corev1.SeccompProfile{
+							Type: corev1.SeccompProfileTypeRuntimeDefault,
+						},
+					},
+					Containers: []corev1.Container{
+						{
+							Name:            "migrator",
+							Image:           migratorImage,
+							ImagePullPolicy: corev1.PullIfNotPresent,
+							Args: []string{
+								"--mode=migrate",
+								"--version=" + sm.Spec.Version,
+								"--sql-file=/migrations/migration.sql",
+								"--checksum=" + checksum,
+								"--lock-timeout=" + lockTimeout,
+								"--statement-timeout=" + stmtTimeout,
+							},
+							Env: []corev1.EnvVar{
+								{
+									Name: "MIGRATION_DSN",
+									ValueFrom: &corev1.EnvVarSource{
+										SecretKeyRef: &corev1.SecretKeySelector{
+											LocalObjectReference: corev1.LocalObjectReference{Name: secretName},
+											Key:                  "dsn",
+										},
+									},
+								},
+							},
+							SecurityContext: &corev1.SecurityContext{
+								AllowPrivilegeEscalation: ptr.To(false),
+								ReadOnlyRootFilesystem:   ptr.To(true),
+								Capabilities: &corev1.Capabilities{
+									Drop: []corev1.Capability{"ALL"},
+								},
+							},
+							VolumeMounts: []corev1.VolumeMount{
+								{Name: "sql", MountPath: "/migrations", ReadOnly: true},
+							},
+						},
+					},
+					Volumes: []corev1.Volume{
+						{
+							Name: "sql",
+							VolumeSource: corev1.VolumeSource{
+								ConfigMap: &corev1.ConfigMapVolumeSource{
+									LocalObjectReference: corev1.LocalObjectReference{Name: migrationConfigMapName(sm)},
+									DefaultMode:          ptr.To(corev1.ConfigMapVolumeSourceDefaultMode),
+								},
+							},
+						},
+					},
+				},
+			},
+		},
 	}
 }
