@@ -5,10 +5,44 @@ metadata:
   name: manager-role
 rules:
 - apiGroups:
+  - ""
+  resources:
+  - configmaps
+  - persistentvolumeclaims
+  - secrets
+  - services
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - ""
+  - events.k8s.io
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - db.platform.io
   resources:
   - manageddatabases
-  - schemamigrations
   verbs:
   - create
   - delete
@@ -21,15 +55,33 @@ rules:
   - db.platform.io
   resources:
   - manageddatabases/finalizers
-  - schemamigrations/finalizers
   verbs:
   - update
 - apiGroups:
   - db.platform.io
   resources:
   - manageddatabases/status
-  - schemamigrations/status
   verbs:
   - get
   - patch
   - update
+- apiGroups:
+  - db.platform.io
+  resources:
+  - schemamigrations
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - policy
+  resources:
+  - poddisruptionbudgets
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
