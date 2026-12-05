@@ -1,0 +1,10 @@
+apiVersion: db.platform.io/v1alpha1
+kind: SchemaMigration
+metadata:
+  name: orders-002-unsafe-index
+spec:
+  databaseRef: orders-db
+  version: "002_unsafe_index"
+  safetyMode: Strict
+  sql: |
+    CREATE INDEX idx_users_email ON users (email);

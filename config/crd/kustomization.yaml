@@ -1,0 +1,3 @@
+resources:
+- bases/db.platform.io_manageddatabases.yaml
+- bases/db.platform.io_schemamigrations.yaml

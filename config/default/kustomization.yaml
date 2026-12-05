@@ -1,0 +1,6 @@
+namespace: db-operator-system
+namePrefix: db-operator-
+resources:
+- ../crd
+- ../rbac
+- ../manager

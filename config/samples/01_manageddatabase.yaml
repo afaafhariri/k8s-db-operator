@@ -1,0 +1,21 @@
+apiVersion: db.platform.io/v1alpha1
+kind: ManagedDatabase
+metadata:
+  name: orders-db
+spec:
+  postgresVersion: "16.4"
+  databaseName: orders
+  replicas: 1
+  storage:
+    size: 1Gi
+    reclaimPolicy: Retain
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  parameters:
+    max_connections: "100"
+    shared_buffers: "128MB"

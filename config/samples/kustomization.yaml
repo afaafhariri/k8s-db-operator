@@ -1,0 +1,4 @@
+resources:
+- 01_manageddatabase.yaml
+- 02_migration_valid.yaml
+- 03_migration_unsafe_strict.yaml

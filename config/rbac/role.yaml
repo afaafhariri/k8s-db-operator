@@ -1,0 +1,35 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: manager-role
+rules:
+- apiGroups:
+  - db.platform.io
+  resources:
+  - manageddatabases
+  - schemamigrations
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - db.platform.io
+  resources:
+  - manageddatabases/finalizers
+  - schemamigrations/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - db.platform.io
+  resources:
+  - manageddatabases/status
+  - schemamigrations/status
+  verbs:
+  - get
+  - patch
+  - update

@@ -1,0 +1,25 @@
+domain: platform.io
+layout:
+- go.kubebuilder.io/v4
+projectName: k8s-db-operator
+repo: github.com/afaafhariri/k8s-db-operator
+resources:
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: platform.io
+  group: db
+  kind: ManagedDatabase
+  path: github.com/afaafhariri/k8s-db-operator/api/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: platform.io
+  group: db
+  kind: SchemaMigration
+  path: github.com/afaafhariri/k8s-db-operator/api/v1alpha1
+  version: v1alpha1
+version: "3"

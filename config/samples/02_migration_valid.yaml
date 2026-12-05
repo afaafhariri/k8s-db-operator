@@ -1,0 +1,17 @@
+apiVersion: db.platform.io/v1alpha1
+kind: SchemaMigration
+metadata:
+  name: orders-001-init-users
+spec:
+  databaseRef: orders-db
+  version: "001_init_users"
+  safetyMode: Strict
+  lockTimeout: "5s"
+  statementTimeout: "60s"
+  backoffLimit: 2
+  sql: |
+    CREATE TABLE IF NOT EXISTS users (
+      id BIGSERIAL PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
