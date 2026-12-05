@@ -28,6 +28,7 @@ var (
 	testScheme      *runtime.Scheme
 	testEnv         *envtest.Environment
 	mdbReconciler   *ManagedDatabaseReconciler
+	smReconciler    *SchemaMigrationReconciler
 	testManagerDone chan struct{}
 )
 
@@ -94,6 +95,19 @@ func TestMain(m *testing.M) {
 	}
 	if err := mdbReconciler.SetupWithManager(mgr); err != nil {
 		fmt.Fprintf(os.Stderr, "setup ManagedDatabaseReconciler: %v\n", err)
+		cancel()
+		_ = testEnv.Stop()
+		os.Exit(1)
+	}
+
+	smReconciler = &SchemaMigrationReconciler{
+		Client:        mgr.GetClient(),
+		Scheme:        mgr.GetScheme(),
+		Recorder:      mgr.GetEventRecorder("schemamigration-controller"),
+		MigratorImage: "db-operator:test",
+	}
+	if err := smReconciler.SetupWithManager(mgr); err != nil {
+		fmt.Fprintf(os.Stderr, "setup SchemaMigrationReconciler: %v\n", err)
 		cancel()
 		_ = testEnv.Stop()
 		os.Exit(1)
