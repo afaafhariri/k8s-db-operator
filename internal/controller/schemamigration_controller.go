@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dbv1alpha1 "github.com/afaafhariri/k8s-db-operator/api/v1alpha1"
+	"github.com/afaafhariri/k8s-db-operator/internal/metrics"
 	"github.com/afaafhariri/k8s-db-operator/internal/sqllint"
 )
 
@@ -42,7 +43,19 @@ type SchemaMigrationReconciler struct {
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
-func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.Result, err error) {
+	start := time.Now()
+	defer func() {
+		result := "success"
+		if err != nil {
+			result = "error"
+			metrics.IncReconcileError("schemamigration", "api_error")
+		} else if res.RequeueAfter > 0 {
+			result = "requeue"
+		}
+		metrics.ObserveReconcile("schemamigration", result, time.Since(start))
+	}()
+
 	var sm dbv1alpha1.SchemaMigration
 	if err := r.Get(ctx, req.NamespacedName, &sm); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -94,6 +107,7 @@ func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if safetyMode == dbv1alpha1.SafetyModeStrict {
 		if violations := sqllint.LintStrict(sqlPayload); len(violations) > 0 {
 			msg := sqllint.FormatViolations(violations)
+			oldPhase := sm.Status.Phase
 			changed, err := r.updateStatus(ctx, &sm, func() {
 				sm.Status.ObservedGeneration = sm.Generation
 				sm.Status.Phase = dbv1alpha1.MigrationPhaseRejected
@@ -106,7 +120,9 @@ func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			if err != nil {
 				return ctrl.Result{}, err
 			}
-			if changed {
+			if changed && oldPhase != dbv1alpha1.MigrationPhaseRejected {
+				metrics.IncReconcileError("schemamigration", "validation_failed")
+				metrics.RecordMigrationOutcome(sm.Spec.DatabaseRef, "rejected")
 				r.recordEvent(&sm, corev1.EventTypeWarning, "SQLSafetyRejected", "Validate", msg)
 			}
 			return ctrl.Result{}, nil
@@ -130,6 +146,7 @@ func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			return ctrl.Result{}, uerr
 		}
 		if oldPhase != dbv1alpha1.MigrationPhaseWaitingForDatabase {
+			metrics.IncReconcileError("schemamigration", "db_not_ready")
 			r.recordEvent(&sm, corev1.EventTypeNormal, "WaitingForDatabase", "Reconcile", msg)
 		}
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
@@ -360,6 +377,10 @@ func (r *SchemaMigrationReconciler) syncFromJob(ctx context.Context, sm *dbv1alp
 			return ctrl.Result{}, err
 		}
 		if oldPhase != dbv1alpha1.MigrationPhaseSucceeded {
+			metrics.RecordMigrationOutcome(sm.Spec.DatabaseRef, "succeeded")
+			if sm.Status.StartedAt != nil && sm.Status.CompletedAt != nil {
+				metrics.ObserveMigrationDuration(sm.Spec.DatabaseRef, sm.Status.CompletedAt.Sub(sm.Status.StartedAt.Time))
+			}
 			r.recordEvent(sm, corev1.EventTypeNormal, "MigrationSucceeded", "Complete",
 				fmt.Sprintf("Applied schema migration %q", sm.Spec.Version))
 		}
@@ -394,6 +415,11 @@ func (r *SchemaMigrationReconciler) syncFromJob(ctx context.Context, sm *dbv1alp
 			return ctrl.Result{}, err
 		}
 		if oldPhase != dbv1alpha1.MigrationPhaseFailed {
+			metrics.IncReconcileError("schemamigration", "job_failed")
+			metrics.RecordMigrationOutcome(sm.Spec.DatabaseRef, "failed")
+			if sm.Status.StartedAt != nil && sm.Status.CompletedAt != nil {
+				metrics.ObserveMigrationDuration(sm.Spec.DatabaseRef, sm.Status.CompletedAt.Sub(sm.Status.StartedAt.Time))
+			}
 			r.recordEvent(sm, corev1.EventTypeWarning, "MigrationFailed", "Fail", failMsg)
 		}
 		return ctrl.Result{}, nil

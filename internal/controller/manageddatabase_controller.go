@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	dbv1alpha1 "github.com/afaafhariri/k8s-db-operator/api/v1alpha1"
+	"github.com/afaafhariri/k8s-db-operator/internal/metrics"
 )
 
 const SchemaMigrationDatabaseRefIndex = ".spec.databaseRef"
@@ -41,7 +42,19 @@ type ManagedDatabaseReconciler struct {
 // +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 
-func (r *ManagedDatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *ManagedDatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.Result, err error) {
+	start := time.Now()
+	defer func() {
+		result := "success"
+		if err != nil {
+			result = "error"
+			metrics.IncReconcileError("manageddatabase", "api_error")
+		} else if res.RequeueAfter > 0 {
+			result = "requeue"
+		}
+		metrics.ObserveReconcile("manageddatabase", result, time.Since(start))
+	}()
+
 	logger := log.FromContext(ctx)
 
 	var db dbv1alpha1.ManagedDatabase
@@ -111,6 +124,7 @@ func (r *ManagedDatabaseReconciler) reconcileDelete(ctx context.Context, db *dbv
 		}
 		r.recordEvent(db, corev1.EventTypeNormal, "Deleting", "Delete", "Cleaning up ManagedDatabase resources")
 	}
+	metrics.SetManagedDatabasePhase(db.Namespace, db.Name, dbv1alpha1.PhaseDeleting)
 
 	var migrations dbv1alpha1.SchemaMigrationList
 	if err := r.List(ctx, &migrations,
@@ -154,6 +168,7 @@ func (r *ManagedDatabaseReconciler) reconcileDelete(ctx context.Context, db *dbv
 	if err := r.Update(ctx, db); err != nil {
 		return ctrl.Result{}, err
 	}
+	metrics.DeleteManagedDatabasePhase(db.Namespace, db.Name)
 	return ctrl.Result{}, nil
 }
 
@@ -176,6 +191,7 @@ func (r *ManagedDatabaseReconciler) reconcileCredentialsSecret(ctx context.Conte
 					return "", ctrl.Result{}, uerr
 				}
 			}
+			metrics.SetManagedDatabasePhase(db.Namespace, db.Name, dbv1alpha1.PhaseDegraded)
 			r.recordEvent(db, corev1.EventTypeWarning, "CredentialsSecretMissing", "Reconcile",
 				fmt.Sprintf("Referenced credentials Secret %q not found", name))
 			return "", ctrl.Result{RequeueAfter: 10 * time.Second}, nil
@@ -290,6 +306,8 @@ func (r *ManagedDatabaseReconciler) syncStatus(ctx context.Context, db *dbv1alph
 		setCondition(&db.Status.Conditions, dbv1alpha1.ConditionDegraded, metav1.ConditionFalse, "Healthy", "No issues detected", db.Generation)
 		setCondition(&db.Status.Conditions, dbv1alpha1.ConditionStorageReady, metav1.ConditionFalse, "Provisioning", "Waiting for StatefulSet volume readiness", db.Generation)
 	}
+
+	metrics.SetManagedDatabasePhase(db.Namespace, db.Name, db.Status.Phase)
 
 	if apiequality.Semantic.DeepEqual(oldStatus, db.Status) {
 		return nil

@@ -133,7 +133,3 @@ type ManagedDatabaseList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []ManagedDatabase `json:"items"`
 }
-
-func init() {
-	SchemeBuilder.Register(&ManagedDatabase{}, &ManagedDatabaseList{})
-}

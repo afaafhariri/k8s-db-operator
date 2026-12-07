@@ -149,7 +149,6 @@ func SplitStatements(sql string) []string {
 				closeIdx := strings.Index(cleaned[i:], tag)
 				if closeIdx == -1 {
 					cur.WriteString(cleaned[i:])
-					i = n
 					break
 				}
 				cur.WriteString(cleaned[i : i+closeIdx+len(tag)])
@@ -180,8 +179,7 @@ func matchDollarTag(s string, start int) (string, int, bool) {
 	}
 	j := start + 1
 	for j < len(s) && s[j] != '$' {
-		c := s[j]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+		if !isIdentChar(s[j]) {
 			return "", start, false
 		}
 		j++
@@ -190,6 +188,10 @@ func matchDollarTag(s string, start int) (string, int, bool) {
 		return s[start : j+1], j + 1, true
 	}
 	return "", start, false
+}
+
+func isIdentChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
 }
 
 func RequiresNonTransactional(stmt string) bool {

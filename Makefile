@@ -48,7 +48,7 @@ lint: golangci-lint ## Run golangci-lint linter.
 
 .PHONY: test-unit
 test-unit: fmt vet ## Run fast unit tests with race detector.
-	go test -race -v ./internal/sqllint/... ./cmd/migrator/...
+	go test -race -v ./internal/metrics/... ./internal/sqllint/... ./cmd/migrator/...
 
 .PHONY: test-integration
 test-integration: manifests generate fmt vet envtest ## Run envtest integration tests with race detector.
@@ -105,7 +105,7 @@ GOLANGCI_LINT ?= $(LOCALBIN)/golangci-lint
 KUSTOMIZE_VERSION ?= v5.6.0
 CONTROLLER_TOOLS_VERSION ?= v0.20.1
 ENVTEST_VERSION ?= release-0.21
-GOLANGCI_LINT_VERSION ?= v2.1.6
+GOLANGCI_LINT_VERSION ?= v2.15.0
 
 .PHONY: kustomize
 kustomize: $(KUSTOMIZE) ## Download kustomize locally if necessary.

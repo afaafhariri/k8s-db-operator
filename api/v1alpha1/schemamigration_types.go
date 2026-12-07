@@ -133,7 +133,3 @@ type SchemaMigrationList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []SchemaMigration `json:"items"`
 }
-
-func init() {
-	SchemeBuilder.Register(&SchemaMigration{}, &SchemaMigrationList{})
-}

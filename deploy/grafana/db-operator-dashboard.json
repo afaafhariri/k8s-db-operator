@@ -1,0 +1,93 @@
+{
+  "title": "db-operator Control Plane",
+  "uid": "db-operator-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "tags": ["kubernetes", "operator", "postgres"],
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Managed Databases by Phase",
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (phase) (db_operator_managed_databases)",
+          "legendFormat": "{{phase}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Migration Outcomes",
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (db_operator_migrations_total)",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Reconcile Errors (5m rate)",
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (controller, reason) (rate(db_operator_reconcile_errors_total[5m]))",
+          "legendFormat": "{{controller}}/{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Reconcile Latency (p50 / p95 / p99)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le, controller) (rate(db_operator_reconcile_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{controller}} p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, controller) (rate(db_operator_reconcile_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{controller}} p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, controller) (rate(db_operator_reconcile_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{controller}} p99"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Migration Job Duration (p95)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, database) (rate(db_operator_migration_duration_seconds_bucket[15m])))",
+          "legendFormat": "{{database}} p95"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Controller Workqueue Depth",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 14 },
+      "targets": [
+        {
+          "expr": "workqueue_depth{name=~\"manageddatabase|schemamigration\"}",
+          "legendFormat": "{{name}}"
+        }
+      ]
+    }
+  ]
+}
