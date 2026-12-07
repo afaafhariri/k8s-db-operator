@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  lint-and-codegen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify generated manifests and DeepCopy are up to date
+        run: |
+          make manifests generate
+          git diff --exit-code
+      - name: Run go vet
+        run: go vet ./...
+      - name: Run golangci-lint
+        run: make lint
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run unit tests (-race)
+        run: make test-unit
+      - name: Run envtest integration tests (-race)
+        run: make test-integration
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build multi-stage distroless image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: db-operator:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
